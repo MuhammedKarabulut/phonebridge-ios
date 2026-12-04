@@ -12,6 +12,11 @@ final class BridgeClient {
         case connecting
         case connected(String)
         case failed(String)
+
+        var isIdle: Bool {
+            if case .idle = self { return true }
+            return false
+        }
     }
 
     var onState: ((State) -> Void)?

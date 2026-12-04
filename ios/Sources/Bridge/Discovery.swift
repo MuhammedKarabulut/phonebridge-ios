@@ -40,7 +40,9 @@ final class Discovery {
 
             while Date() < deadline {
                 if round < 3 {
-                    sendBroadcast(fd: fd, query: query)
+                    for target in broadcastTargets() {
+                        sendBroadcast(fd: fd, query: query, to: target)
+                    }
                     round += 1
                 }
                 var from = sockaddr_in()
@@ -67,14 +69,50 @@ final class Discovery {
         }
     }
 
-    private static func sendBroadcast(fd: Int32, query: [UInt8]) {
+    /// iOS sınırlı yayını (255.255.255.255) bazen düşürür; /24 yayın adresini de dene.
+    private static func broadcastTargets() -> [String] {
+        var targets = ["255.255.255.255"]
+        if let ip = wifiIPv4() {
+            let parts = ip.split(separator: ".")
+            if parts.count == 4 {
+                let subnet = "\(parts[0]).\(parts[1]).\(parts[2]).255"
+                if subnet != ip { targets.append(subnet) }
+            }
+        }
+        return targets
+    }
+
+    private static func wifiIPv4() -> String? {
+        var addresses: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&addresses) == 0, let first = addresses else { return nil }
+        defer { freeifaddrs(addresses) }
+        var pointer: UnsafeMutablePointer<ifaddrs>? = first
+        while let current = pointer {
+            let family = current.pointee.ifa_addr?.pointee.sa_family
+            let name = String(cString: current.pointee.ifa_name)
+            if family == UInt8(AF_INET), name == "en0", let addr = current.pointee.ifa_addr {
+                var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                let result = getnameinfo(addr, socklen_t(addr.pointee.sa_len),
+                                         &host, socklen_t(host.count),
+                                         nil, 0, NI_NUMERICHOST)
+                if result == 0 {
+                    let value = String(cString: host)
+                    if !value.isEmpty { return value }
+                }
+            }
+            pointer = current.pointee.ifa_next
+        }
+        return nil
+    }
+
+    private static func sendBroadcast(fd: Int32, query: [UInt8], to address: String) {
         var target = sockaddr_in()
         target.sin_family = sa_family_t(AF_INET)
         target.sin_port = in_port_t(discoveryPort).bigEndian
-        target.sin_addr.s_addr = inet_addr("255.255.255.255")
+        target.sin_addr.s_addr = inet_addr(address)
         _ = withUnsafePointer(to: &target) { pointer in
-            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { address in
-                sendto(fd, query, query.count, 0, address,
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { addr in
+                sendto(fd, query, query.count, 0, addr,
                        socklen_t(MemoryLayout<sockaddr_in>.size))
             }
         }

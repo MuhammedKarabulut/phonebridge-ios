@@ -17,6 +17,10 @@ struct RootView: View {
             }
         }
         .animation(.easeInOut, value: store.call.present)
+        .onAppear {
+            // Eşleşme kayıtlıysa uygulama açılışında bir kez bağlan.
+            if store.paired && store.state.isIdle { store.connect() }
+        }
         .alert(item: Binding(
             get: { store.lastError.map(ErrorBox.init) },
             set: { if $0 == nil { store.lastError = nil } }

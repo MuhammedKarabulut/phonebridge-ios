@@ -151,7 +151,6 @@ struct PairView: View {
             case .connected:
                 busy = false
                 store.paired = true
-                store.loadContacts()
             case .failed:
                 busy = false
             default:
@@ -205,8 +204,8 @@ struct HomeView: View {
                 .environmentObject(store)
         }
         .onAppear {
-            store.connect()
-            if !store.contactsLoaded { store.loadContacts() }
+            // Bağlantı yalnızca eşleşme ekranında/uygulama açılışında kurulur.
+            // Burada tekrar connect() çağırmak bağlantıyı koparıp yeniden kuruyordu.
         }
     }
 
@@ -388,6 +387,9 @@ struct ContactsView: View {
                     message: "Rehber iznini kontrol et; kişiler bu telefondan okunuyor."
                 )
             }
+        }
+        .onAppear {
+            if !store.contactsLoaded { store.loadContacts() }
         }
     }
 }
