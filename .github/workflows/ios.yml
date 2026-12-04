@@ -1,0 +1,52 @@
+name: iOS build
+
+on:
+  push:
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    # macos-14 bazı hesaplarda arm64 konfigürasyonuna düşüp "not supported" veriyor;
+    # macos-latest her hesapta mevcut olan imajı seçer.
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: XcodeGen kur
+        run: brew install xcodegen
+
+      - name: Projeyi üret
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Derle (imzasız)
+        working-directory: ios
+        run: |
+          xcodebuild \
+            -project PhoneBridge.xcodeproj \
+            -scheme PhoneBridge \
+            -sdk iphoneos \
+            -configuration Release \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: .ipa paketle
+        working-directory: ios
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/PhoneBridge.app Payload/
+          zip -qry PhoneBridge.ipa Payload
+          ls -lh PhoneBridge.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PhoneBridge-ipa
+          path: ios/PhoneBridge.ipa
+          if-no-files-found: error
