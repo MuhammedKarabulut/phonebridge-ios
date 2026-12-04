@@ -26,7 +26,10 @@ final class BridgeClient {
     private let queue = DispatchQueue(label: "pb.client")
     private var conn: NWConnection?
     private var key: SymmetricKey?
-    private var rx = Data()
+    /// Çerçeve tamponu: Data yerine [UInt8] + açık imleç.
+    /// (Data'da removeFirst sonrası indeks tabanı kayıp subdata(in:) trap veriyordu.)
+    private var rx: [UInt8] = []
+    private var rxPos = 0
     private var task: Task<Void, Never>?
     private var host = ""
     private var port: UInt16 = 47820
@@ -60,6 +63,7 @@ final class BridgeClient {
         conn = nil
         key = nil
         rx.removeAll()
+        rxPos = 0
         emit(.idle)
     }
 
@@ -72,12 +76,14 @@ final class BridgeClient {
             do {
                 try await connect()
                 try await handshake()
+                BridgeStore.crumb("bağlandı: \(host)")
                 emit(.connected(host))
                 try await receiveLoop()
             } catch is CancellationError {
                 return
             } catch {
                 if !Task.isCancelled {
+                    BridgeStore.crumb("hata: \(error.localizedDescription)")
                     onLog?("Bağlantı sorunu: \(error.localizedDescription)")
                     emit(.failed(error.localizedDescription))
                 }
@@ -86,6 +92,7 @@ final class BridgeClient {
             conn = nil
             key = nil
             rx.removeAll()
+            rxPos = 0
             if Task.isCancelled { return }
             try? await Task.sleep(nanoseconds: 2_000_000_000)
         }
@@ -97,6 +104,7 @@ final class BridgeClient {
         guard let nwPort = NWEndpoint.Port(rawValue: port) else {
             throw BridgeError.notConnected
         }
+        BridgeStore.crumb("tcp: bağlanıyor \(host):\(port)")
         let c = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: .tcp)
         conn = c
         emit(.connecting)
@@ -139,6 +147,7 @@ final class BridgeClient {
     }
 
     private func handshake() async throws {
+        BridgeStore.crumb("handshake: hello gönderiliyor")
         let clientNonce = randomBytes(16)
         try sendFrameNow(0, try jsonData([
             "t": "hello", "v": Proto.version,
@@ -160,12 +169,16 @@ final class BridgeClient {
         var salt = Data()
         salt.append(clientNonce)
         salt.append(serverNonce)
+        BridgeStore.crumb("handshake: anahtar türetiliyor")
         key = SymmetricKey(data: pbkdf2(pin: pin, salt: salt,
                                         iterations: Proto.kdfIterations, keyLength: 32))
 
+        BridgeStore.crumb("handshake: auth gönderiliyor")
         try sendFrameNow(1, try jsonData([
             "t": "auth", "dev": UIDevice.current.name, "id": deviceId
         ]))
+
+        BridgeStore.crumb("handshake: ok bekleniyor")
 
         guard let ackFrame = try await nextFrame(),
               let ack = try JSONSerialization.jsonObject(with: ackFrame) as? [String: Any] else {
@@ -179,7 +192,7 @@ final class BridgeClient {
     private func receiveLoop() async throws {
         while !Task.isCancelled {
             guard let data = try await receiveChunk() else { return } // EOF
-            rx.append(data)
+            rx.append(contentsOf: data)
             while let frame = try popFrame() {
                 if let object = try? JSONSerialization.jsonObject(with: frame) as? [String: Any] {
                     let callback = onMessage
@@ -210,27 +223,41 @@ final class BridgeClient {
 
     /// Tampondan tam bir çerçeve çıkarır; yoksa nil.
     private func popFrame() throws -> Data? {
-        guard rx.count >= 4 else { return nil }
-        let length = rx.prefix(4).withUnsafeBytes { $0.load(as: UInt32.self).bigEndian }
+        let available = rx.count - rxPos
+        guard available >= 4 else { return nil }
+        let length = (UInt32(rx[rxPos]) << 24)
+            | (UInt32(rx[rxPos + 1]) << 16)
+            | (UInt32(rx[rxPos + 2]) << 8)
+            | UInt32(rx[rxPos + 3])
         guard length > 0, length < 4 * 1024 * 1024 else {
             rx.removeAll()
-            throw BridgeError.protocolError("çerçeve boyu geçersiz")
+            rxPos = 0
+            throw BridgeError.protocolError("çerçeve boyu geçersiz (\(length))")
         }
-        guard rx.count >= 4 + Int(length) else { return nil }
-        let frame = rx.subdata(in: 4..<(4 + Int(length)))
-        rx.removeFirst(4 + Int(length))
-        guard let kind = frame.first else { return nil }
-        let body = Data(frame.dropFirst())
-        if kind == 0 { return body }
+        let total = 4 + Int(length)
+        guard available >= total else { return nil }
+
+        let start = rxPos + 4
+        let body = Data(rx[start..<(start + Int(length))])
+        rxPos += total
+        // Tüketilen kısmı ara ara at, tampon şişmesin.
+        if rxPos > 64 * 1024 {
+            rx.removeFirst(rxPos)
+            rxPos = 0
+        }
+
+        guard let kind = body.first else { return nil }
+        let payload = Data(body.dropFirst())
+        if kind == 0 { return payload }
         guard let key else { throw BridgeError.protocolError("anahtar yok") }
-        return try SecureBox.open(body, key: key)
+        return try SecureBox.open(payload, key: key)
     }
 
     private func nextFrame() async throws -> Data? {
         while true {
             if let frame = try popFrame() { return frame }
             guard let chunk = try await receiveChunk() else { return nil }
-            rx.append(chunk)
+            rx.append(contentsOf: chunk)
         }
     }
 

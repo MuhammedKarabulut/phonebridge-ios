@@ -37,6 +37,21 @@ final class BridgeStore: ObservableObject {
         client.onLog = { [weak self] line in self?.appendLog(line) }
     }
 
+    /// Çökme teşhisi: her adımı diske yaz, uygulama açılışında son adımı göster.
+    static func crumb(_ step: String) {
+        UserDefaults.standard.set("\(Self.clock()) \(step)", forKey: "lastCrumb")
+    }
+
+    static func lastCrumb() -> String {
+        UserDefaults.standard.string(forKey: "lastCrumb") ?? "—"
+    }
+
+    private static func clock() -> String {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm:ss"
+        return f.string(from: Date())
+    }
+
     // ------------------------------------------------------------- ayarlar
 
     var host: String {
@@ -81,6 +96,7 @@ final class BridgeStore: ObservableObject {
             return
         }
         host = clean
+        BridgeStore.crumb("connect() \(clean):47820")
         client.start(host: clean, port: 47820, pin: cleanPin)
     }
 

@@ -55,11 +55,12 @@ enum SecureBox {
 
     static func open(_ data: Data, key: SymmetricKey) throws -> Data {
         guard data.count > 28 else { throw BridgeError.protocolError("kısa şifreli çerçeve") }
-        let nonce = try AES.GCM.Nonce(data: data.prefix(12))
-        let rest = data.dropFirst(12)
-        let cipher = rest.prefix(rest.count - 16)
-        let tag = rest.suffix(16)
-        let box = try AES.GCM.SealedBox(nonce: nonce, ciphertext: cipher, tag: tag)
+        // Dilim (slice) indeksleriyle uğraşmamak için baytları kopyala.
+        let nonceData = Data(data[0..<12])
+        let cipherData = Data(data[12..<(data.count - 16)])
+        let tagData = Data(data[(data.count - 16)..<data.count])
+        let nonce = try AES.GCM.Nonce(data: nonceData)
+        let box = try AES.GCM.SealedBox(nonce: nonce, ciphertext: cipherData, tag: tagData)
         return try AES.GCM.open(box, using: key)
     }
 }

@@ -9,6 +9,7 @@ struct PairView: View {
     @State private var busy = false
     @State private var offers: [Discovery.Offer] = []
     @State private var scanning = false
+    @State private var crumb = BridgeStore.lastCrumb()
 
     var body: some View {
         ScrollView {
@@ -87,7 +88,7 @@ struct PairView: View {
                                     .foregroundStyle(host == offer.host ? Pb.mint : Pb.faint)
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(offer.name).font(.subheadline).foregroundStyle(Pb.text)
-                                    Text("\(offer.host):\(offer.port)")
+                                    Text(offer.host + ":" + String(offer.port))
                                         .font(.caption2).foregroundStyle(Pb.dim)
                                 }
                                 Spacer()
@@ -116,6 +117,18 @@ struct PairView: View {
                 }
                 .disabled(host.isEmpty || pin.count < 4)
 
+                Button {
+                    // Bağlanmadan da uygulamayı göster: sekmeler, ekranlar, ayarlar.
+                    store.paired = true
+                } label: {
+                    Text("Bağlanmadan göz at")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(Pb.teal)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                }
+                .buttonStyle(.plain)
+
                 HStack(spacing: 8) {
                     Circle()
                         .fill(colorForState)
@@ -132,9 +145,18 @@ struct PairView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
+                Text("Bu ekranda takılırsan \"Son adım\" satırındaki metni bana yaz.")
+                    .font(.caption2)
+                    .foregroundStyle(Pb.faint)
+
                 Text("Bağlanamıyorsan: iPhone Ayarlar → Köprü Alıcı → Yerel Ağ açık mı, "
                      + "iki cihaz aynı Wi-Fi'da mı, IP doğru mu?")
                     .font(.caption2)
+                    .foregroundStyle(Pb.faint)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Text("Son adım: " + crumb)
+                    .font(.system(size: 10, design: .monospaced))
                     .foregroundStyle(Pb.faint)
                     .fixedSize(horizontal: false, vertical: true)
 
@@ -145,6 +167,7 @@ struct PairView: View {
         .onAppear {
             host = store.host
             pin = store.pin
+            crumb = BridgeStore.lastCrumb()
         }
         .onChange(of: store.state) { state in
             switch state {
@@ -206,6 +229,7 @@ struct HomeView: View {
         .onAppear {
             // Bağlantı yalnızca eşleşme ekranında/uygulama açılışında kurulur.
             // Burada tekrar connect() çağırmak bağlantıyı koparıp yeniden kuruyordu.
+            BridgeStore.crumb("ui: ana ekran açıldı")
         }
     }
 

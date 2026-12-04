@@ -18,6 +18,10 @@ struct SettingsView: View {
                         Text(store.stateTitle).font(.subheadline.weight(.semibold))
                         Text("\(store.host):47820").font(.caption.monospaced()).foregroundStyle(Pb.dim)
                     }
+                    Button("Eşleşme ekranına dön") {
+                        store.disconnect()
+                        store.paired = false
+                    }
                     Button("Yeniden bağlan") {
                         store.disconnect()
                         store.connect()
